@@ -1,0 +1,4 @@
+import type {NextApiRequest,NextApiResponse} from 'next'
+import {createAdminSupabaseClient} from '@/lib/backend/supabase'
+import {jsonError,requireRole} from '@/lib/backend/http'
+export default async function handler(req:NextApiRequest,res:NextApiResponse): Promise<void> {if(req.method!=='GET')return jsonError(res,405,'Method not allowed.');const auth=await requireRole(req,res);if(!auth)return;const db=createAdminSupabaseClient();const {data,error}=await db.from('student_notes').select('*').eq('id',req.query.noteId).maybeSingle();if(error||!data)return jsonError(res,404,'Note not found.');await db.from('admin_audit_log').insert({actor_id:auth.user.id,action:'STUDENT_NOTE_REVIEW',record_type:'student_notes',record_id:data.id,metadata:{student_id:data.student_id,module_id:data.module_id}});return res.status(200).json({note:data})}

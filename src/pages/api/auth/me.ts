@@ -1,0 +1,4 @@
+import type { NextApiRequest, NextApiResponse } from 'next'
+import { getUser, jsonError } from '@/lib/backend/http'
+import { createAdminSupabaseClient } from '@/lib/backend/supabase'
+export default async function handler(req:NextApiRequest,res:NextApiResponse): Promise<void> {if(req.method!=='GET')return jsonError(res,405,'Method not allowed.');const {user}=await getUser(req,res);if(!user)return jsonError(res,401,'Sign in to continue.');const db=createAdminSupabaseClient();const [{data:profile},{data:roles},{data:account}]=await Promise.all([db.from('profiles').select('id,full_name,email,created_at').eq('id',user.id).maybeSingle(),db.from('user_roles').select('role').eq('user_id',user.id),db.from('admin_accounts').select('is_active').eq('user_id',user.id).maybeSingle()]);const activeRoles=(roles||[]).filter((item)=>item.role!=='ADMIN'||!account||account.is_active).map((item)=>item.role);return res.status(200).json({user,profile,roles:activeRoles})}

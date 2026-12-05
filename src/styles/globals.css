@@ -1,0 +1,108 @@
+:root {
+  --color-background: #f5f5f7;
+  --color-scrollbar: #c7c7cc;
+  --color-scrollbar-hover: #8e8e93;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: var(--color-background);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-scrollbar);
+  border-radius: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: var(--color-background);
+  border-radius: 10px;
+}
+
+body {
+  background-color: var(--color-background);
+  color: #172840;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+
+.scroll-reveal > * {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 650ms ease, transform 650ms cubic-bezier(.2,.7,.2,1);
+}
+.scroll-reveal.is-visible > * { opacity: 1; transform: translateY(0); }
+.scroll-reveal.is-visible > *:nth-child(2) { transition-delay: 70ms; }
+.scroll-reveal.is-visible > *:nth-child(3) { transition-delay: 130ms; }
+.scroll-reveal.is-visible > *:nth-child(4) { transition-delay: 190ms; }
+.scroll-reveal.is-visible > *:nth-child(5) { transition-delay: 250ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal > *, .scroll-reveal.is-visible > * { opacity: 1; transform: none; }
+}
+
+html { scroll-behavior: smooth; }
+
+a, button, [role='button'] { -webkit-tap-highlight-color: transparent; }
+
+::selection { background: #d9c3a2; color: #172840; }
+
+.MuiButton-root { text-transform: none; letter-spacing: -.01em; font-weight: 600; }
+.MuiAccordion-root { box-shadow: none !important; }
+
+@media (max-width: 600px) {
+  .MuiContainer-root { padding-left: 22px; padding-right: 22px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@-webkit-keyframes click_animation {
+  from {
+    -webkit-transform: scale(1);
+    transform: scale(1);
+    opacity: 0.3;
+  }
+  to {
+    -webkit-transform: scale(5);
+    transform: scale(5);
+    opacity: 0;
+  }
+}
+
+@keyframes click_animation {
+  from {
+    -webkit-transform: scale(1);
+    transform: scale(1);
+    opacity: 0.3;
+  }
+  to {
+    -webkit-transform: scale(5);
+    transform: scale(5);
+    opacity: 0;
+  }
+}
+
+@keyframes feedback-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+body { font-family: 'Manrope', Inter, Arial, sans-serif; }
+a, button { transition: color .2s ease, background-color .2s ease, transform .2s ease, box-shadow .2s ease; }
+.MuiButton-root { font-weight: 600; text-transform: none; border-radius: 999px; }
+.scroll-reveal { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: no-preference) { .scroll-reveal { animation: page-in .55s ease-out both; } }
+@keyframes page-in { from { opacity: .75; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }

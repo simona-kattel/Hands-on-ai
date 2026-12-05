@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 60" role="img" aria-labelledby="title">
+  <title id="title">Amazon</title>
+  <text x="8" y="38" fill="#172840" font-family="Arial, Helvetica, sans-serif" font-size="36" font-weight="700" letter-spacing="-2">amazon</text>
+  <path d="M34 47c35 9 73 7 105-5" fill="none" stroke="#ff9900" stroke-linecap="round" stroke-width="4"/>
+  <path d="m130 39 12 2-5 10" fill="none" stroke="#ff9900" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
+</svg>

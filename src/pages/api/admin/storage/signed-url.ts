@@ -1,0 +1,5 @@
+import type {NextApiRequest,NextApiResponse} from 'next'
+import {z} from 'zod'
+import {createAdminSupabaseClient} from '@/lib/backend/supabase'
+import {jsonError,requireRole} from '@/lib/backend/http'
+export default async function handler(req:NextApiRequest,res:NextApiResponse): Promise<void> {if(req.method!=='POST')return jsonError(res,405,'Method not allowed.');const auth=await requireRole(req,res);if(!auth)return;const p=z.object({bucket:z.enum(['student-submissions','certificates','course-assets']),path:z.string().min(1).max(500)}).safeParse(req.body);if(!p.success)return jsonError(res,400,'File details are invalid.');const db=createAdminSupabaseClient();const {data,error}=await db.storage.from(p.data.bucket).createSignedUrl(p.data.path,60);if(error)return jsonError(res,404,'File not found.');await db.from('admin_audit_log').insert({actor_id:auth.user.id,action:'ADMIN_SIGNED_FILE_URL',record_type:p.data.bucket,metadata:{path:p.data.path}});return res.status(200).json({url:data.signedUrl,expiresIn:60})}
