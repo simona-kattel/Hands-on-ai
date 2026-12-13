@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'crypto'
 import { z } from 'zod'
 import { createAdminSupabaseClient } from '@/lib/backend/supabase'
 import { GUEST_SESSION_COOKIE, hashGuestToken } from '@/lib/backend/guest-session'
-import { jsonError } from '@/lib/backend/http'
+import { jsonError, requireRole } from '@/lib/backend/http'
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   res.setHeader('Cache-Control', 'no-store')
@@ -13,12 +13,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     email: z.union([z.string().trim().email().max(254), z.literal('')]).optional().default(''),
     phone: z.string().regex(/^9[78]\d{8}$/),
     code: z.string().trim().min(1).max(40),
+    courseId: z.string().uuid().optional(),
   }).safeParse(req.body)
   if (!parsed.success) return jsonError(res, 400, 'Enter your full name, a valid 10-digit Nepal mobile number starting with 97 or 98, and workshop access code. Email is optional.')
   try {
     const canonicalCode = parsed.data.code.replace(/[\s-]/g, '').toUpperCase()
     if (!/^[A-Z0-9]{6}$/.test(canonicalCode))
       return jsonError(res, 400, 'Workshop access codes must contain exactly six letters or numbers.')
+    if (canonicalCode === 'TESTAI') {
+      const auth = await requireRole(req, res, ['ADMIN', 'SUPER_ADMIN'])
+      if (!auth) return
+      if (!parsed.data.courseId) return jsonError(res, 400, 'Choose a course to preview.')
+      const db = createAdminSupabaseClient()
+      const { data: course } = await db.from('courses').select('id,slug,duration_days').eq('id', parsed.data.courseId).eq('is_active', true).eq('publication_state', 'PUBLISHED').maybeSingle()
+      if (!course) return jsonError(res, 404, 'Choose an active, published course to preview.')
+      res.setHeader('Cache-Control', 'private, no-store')
+      return res.status(200).json({ redeemed: true, testPreview: true, courseId: course.id, courseSlug: course.slug, durationDays: course.duration_days, studentName: parsed.data.fullName })
+    }
     const codeHash = createHash('sha256').update(canonicalCode).digest('hex')
     const db = createAdminSupabaseClient()
     const forwarded = req.headers['x-forwarded-for']
@@ -66,6 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ['not linked to a workshop cohort', 'This code is not linked to an active workshop cohort.'],
       ['course, workshop, cohort, or day', 'This code does not match the selected workshop course or day.'],
       ['supported published student course', 'This code is assigned to a course that does not have a supported student player. Contact the workshop organizer.'],
+      ['available published physical course', 'This code is not assigned to an available physical course. Contact the workshop organizer.'],
       ['valid nepal mobile', 'Enter a 10-digit Nepal mobile number starting with 97 or 98.'],
     ]
     const match = knownErrors.find(([fragment]) => message.includes(fragment))

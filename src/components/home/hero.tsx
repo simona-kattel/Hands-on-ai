@@ -201,8 +201,8 @@ const HomeHero: FC = () => {
                 </Typography>
               </Box>
             </Box>
-            <Box sx={{ lineHeight: 0 }}>
-              <Image src="/images/home-hero.jpg" width={775} height={787} alt="Hero img" />
+            <Box sx={{ lineHeight: 0, width: '100%' }}>
+              <Image src="/images/home-hero.jpg" width={4016} height={6016} sizes="(max-width: 900px) 100vw, 42vw" style={{ width: '100%', height: 'auto' }} alt="Students exploring ideas together" />
             </Box>
           </Grid>
         </Grid>

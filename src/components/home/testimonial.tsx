@@ -115,7 +115,7 @@ const HomeTestimonial: FC = () => {
           </Grid>
           <Grid item xs={12} md={6} sx={{ display: { xs: 'none', md: 'block' } }}>
             <Box sx={{ width: { xs: '100%', md: '90%' } }}>
-              <Image src="/images/home-testimonial.png" width={520} height={540} quality={97} alt="Testimonial img" />
+              <Image src="/images/courses/christopher-gower-m_HRfLhgABo-unsplash.jpg" width={426} height={426} sizes="(max-width: 900px) 100vw, 42vw" quality={75} style={{ width: '100%', height: 'auto' }} alt="A workspace for learning and creating" />
             </Box>
           </Grid>
         </Grid>

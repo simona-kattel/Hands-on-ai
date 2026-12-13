@@ -17,12 +17,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   ])
   if (moduleError) return jsonError(res, 500, 'Course content could not be loaded.')
   const currentDay = Math.max(1, Math.min(Number((codes || []).reduce((max, code) => Math.max(max, Number(code.day_number) || 0), 0)) || 1, Number(course.duration_days)))
-  const accessibleModules = (modules || []).filter((module, index) => Number(module.day_number || (course.duration_days === 1 ? 1 : index < 5 ? 1 : index < 8 ? 2 : 3)) <= currentDay).map(module => ({ ...module, module_pages: (module.module_pages || []).map(page => {
-    if (!['MCQ', 'IMAGE_SELECTION'].includes(page.page_type)) return page
-    const content = { ...(page.content as Record<string, unknown>) }
-    delete content.correctAnswer
-    delete content.explanation
-    return { ...page, content }
-  }) }))
+  const accessibleModules = await Promise.all((modules || []).filter((module, index) => Number(module.day_number || (course.duration_days === 1 ? 1 : index < 5 ? 1 : index < 8 ? 2 : 3)) <= currentDay).map(async module => ({ ...module, module_pages: await Promise.all((module.module_pages || []).map(async page => {
+    const content = { ...(page.content as Record<string, any>) }
+    if (page.page_type === 'FILL_BLANKS') content.blankCount = Array.isArray(content.correctAnswers) ? content.correctAnswers.length : 0
+    if (['MCQ', 'IMAGE_SELECTION', 'FILL_BLANKS'].includes(page.page_type)) {
+      delete content.correctAnswer
+      delete content.correctAnswers
+      delete content.explanation
+    }
+    const slides = await Promise.all((Array.isArray(content.slides) ? content.slides : []).map(async (slide: Record<string, any>) => {
+      if (!slide.path) return slide
+      const { data } = await db.storage.from('course-materials').createSignedUrl(String(slide.path), 60 * 60 * 24 * 30)
+      return data?.signedUrl ? { ...slide, url: data.signedUrl } : slide
+    }))
+    return { ...page, content: slides.length ? { ...content, slides } : content }
+  })) })))
   return res.status(200).json({ course, enrollmentId: enrollment.id, cohortId: enrollment.cohort_id, modules: accessibleModules, unlockedDay: currentDay })
 }

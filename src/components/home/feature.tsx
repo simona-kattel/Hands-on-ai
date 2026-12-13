@@ -42,7 +42,7 @@ const HomeFeature: FC = () => {
         <Grid container spacing={3}>
           <Grid item xs={12} md={5}>
             <Box sx={{ position: 'relative' }}>
-              <Image src="/images/home-feature.png" width={650} height={678} quality={97} alt="Feature img" />
+              <Image src="/images/courses/annie-spratt-QckxruozjRg-unsplash.jpg" width={427} height={427} sizes="(max-width: 900px) 100vw, 40vw" quality={75} style={{ width: '100%', height: 'auto' }} alt="Students learning together" />
               <Box
                 sx={{
                   position: 'absolute',

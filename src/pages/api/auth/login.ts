@@ -10,15 +10,15 @@ export default async function handler(req: NextApiRequest,res: NextApiResponse):
   const supabase=createRequestSupabaseClient(req,res)
   const {data,error}=await supabase.auth.signInWithPassword({email:parsed.data.email,password:parsed.data.password})
   if(error) return jsonError(res,401,'Email or password is incorrect.')
-  if (parsed.data.role) {
-    const admin = (await import('@/lib/backend/supabase')).createAdminSupabaseClient()
-    const { data: roles } = await admin.from('user_roles').select('role').eq('user_id', data.user.id)
-    const { data: account } = await admin.from('admin_accounts').select('is_active').eq('user_id', data.user.id).maybeSingle()
-    const valid = (roles || []).some((item) => item.role === parsed.data.role) && (parsed.data.role !== 'ADMIN' || !account || account.is_active)
-    if (!valid) {
-      await supabase.auth.signOut()
-      return jsonError(res, 403, 'This account cannot sign in to that administrator portal.')
-    }
+  const admin = (await import('@/lib/backend/supabase')).createAdminSupabaseClient()
+  const [{ data: roles }, { data: account }] = await Promise.all([
+    admin.from('user_roles').select('role').eq('user_id', data.user.id),
+    admin.from('admin_accounts').select('is_active').eq('user_id', data.user.id).maybeSingle(),
+  ])
+  const activeRoles = (roles || []).map(item => item.role).filter(role => role !== 'ADMIN' || !account || account.is_active)
+  if (parsed.data.role && !activeRoles.includes(parsed.data.role)) {
+    await supabase.auth.signOut()
+    return jsonError(res, 403, 'This account cannot sign in to that administrator portal.')
   }
-  return res.status(200).json({user:{id:data.user.id,email:data.user.email}})
+  return res.status(200).json({ user: { id: data.user.id, email: data.user.email }, roles: activeRoles })
 }

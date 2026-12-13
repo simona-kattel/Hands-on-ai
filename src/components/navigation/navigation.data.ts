@@ -6,6 +6,10 @@ export const navigations: Navigation[] = [
     path: '/',
   },
   {
+    label: 'Courses',
+    path: '/courses',
+  },
+  {
     label: 'About Us',
     path: '/about',
   },

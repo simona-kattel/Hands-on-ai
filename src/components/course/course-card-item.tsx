@@ -37,13 +37,17 @@ const CourseCardItem: FC<Props> = ({ item }) => {
       >
         <Box
           sx={{
+            position: 'relative',
             lineHeight: 0,
             overflow: 'hidden',
+            aspectRatio: '16 / 10',
+            border: '1px solid rgba(23,40,64,.12)',
             borderRadius: 3,
+            backgroundColor: '#F8F7F4',
             mb: 2,
           }}
         >
-          <Image src={item.cover} width={760} height={760} alt={'Course ' + item.id} />
+          <Image src={item.cover} layout="fill" sizes="(max-width: 900px) 100vw, 30vw" alt={'Course ' + item.id} style={{ objectFit: 'contain' }} />
         </Box>
         <Box sx={{ mb: 2 }}>
           <Typography component="h2" variant="h5" sx={{ mb: 2, height: 56, overflow: 'hidden', fontSize: '1.2rem' }}>

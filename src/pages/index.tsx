@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import Image from 'next/image'
 import {
   Accordion, AccordionDetails, AccordionSummary, Box, Button, Card, CardContent, Chip,
   Container, Dialog, Grid, IconButton, Stack, Typography,
@@ -9,7 +10,6 @@ import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded'
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded'
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded'
 import CloseRounded from '@mui/icons-material/CloseRounded'
-import AutoAwesomeRounded from '@mui/icons-material/AutoAwesomeRounded'
 import { NextPageWithLayout } from '@/interfaces/layout'
 import { MainLayout } from '@/components/layout'
 
@@ -44,6 +44,7 @@ const learningPartners = [
   { name: 'Google', src: '/images/companies/google.png', width: 120 },
   { name: 'Coursera', src: '/images/companies/coursera-6mz1o14okyb7bhk1kipo.webp', width: 120 },
   { name: 'Microsoft', src: '/images/companies/microsoft.png', width: 145 },
+  { name: 'Claude', src: '', width: 112 },
 ]
 type Feedback = { id: number; name: string | null; email: string | null; message: string }
 const faqs = [
@@ -61,16 +62,44 @@ const faqs = [
 const Home: NextPageWithLayout = () => {
   const [videoOpen, setVideoOpen] = useState(false)
   const [feedback, setFeedback] = useState<Feedback[]>([])
-  const partnerTrack = useRef<HTMLDivElement>(null)
-  const partnerDrag = useRef({ active: false, startX: 0, scrollLeft: 0 })
   const [gallerySlideIndex, setGallerySlideIndex] = useState(1)
   const [galleryTransition, setGalleryTransition] = useState(true)
   const [galleryPaused, setGalleryPaused] = useState(false)
+  const [statsVisible, setStatsVisible] = useState(false)
+  const [stats, setStats] = useState([0, 0, 0])
+  const statsRef = useRef<HTMLDivElement>(null)
   const activeGalleryIndex = (gallerySlideIndex - 1 + gallery.length) % gallery.length
   const gallerySlides = [gallery[gallery.length - 1], ...gallery, gallery[0]]
   useEffect(() => {
     fetch('/api/feedback/public').then((response) => response.ok ? response.json() : Promise.reject()).then((data: { feedback?: Feedback[] }) => setFeedback(data.feedback || [])).catch(() => undefined)
   }, [])
+  useEffect(() => {
+    const node = statsRef.current
+    if (!node || statsVisible) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setStatsVisible(true)
+        observer.disconnect()
+      }
+    }, { threshold: 0.25 })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [statsVisible])
+  useEffect(() => {
+    if (!statsVisible) return
+    const targets = [5, 2300, 5]
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1400
+    let frame = 0
+    const started = performance.now()
+    const tick = (now: number): void => {
+      const progress = duration ? Math.min((now - started) / duration, 1) : 1
+      const eased = 1 - Math.pow(1 - progress, 3)
+      setStats(targets.map((target) => Math.round(target * eased)))
+      if (progress < 1) frame = window.requestAnimationFrame(tick)
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [statsVisible])
   useEffect(() => {
     if (galleryPaused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const interval = window.setInterval(() => {
@@ -94,8 +123,7 @@ const Home: NextPageWithLayout = () => {
       <Container maxWidth="lg">
         <Grid container spacing={{ xs: 5, md: 7 }} alignItems="center">
           <Grid item xs={12} md={6}>
-            <Chip icon={<AutoAwesomeRounded />} label="Practical AI education for students" sx={{ mb: 3, backgroundColor: '#F2E6D3', color: 'primary.main', fontWeight: 700 }} />
-            <Typography component="h1" sx={{ fontSize: 'clamp(40px, 5.2vw, 68px)', letterSpacing: '-.045em', fontWeight: 600, lineHeight: 1.08, mb: 2 }}>Hands On AI<Box component="span" sx={{ display: 'block', color: 'secondary.dark', fontSize: '.46em', letterSpacing: '-.025em', mt: 2 }}>Learn AI. Create with AI. Build the future.</Box></Typography>
+            <Typography component="h1" sx={{ fontSize: 'clamp(40px, 5.2vw, 68px)', letterSpacing: '-.045em', fontWeight: 600, lineHeight: 1.08, mb: 2 }}><Box component="span" sx={{ display: 'inline-block', animation: 'headline-arrive 800ms cubic-bezier(.2,.7,.2,1) both', '@keyframes headline-arrive': { from: { opacity: 0, transform: 'translateY(14px)' }, to: { opacity: 1, transform: 'translateY(0)' } }, '@media (prefers-reduced-motion: reduce)': { animation: 'none' } }}>Hands On AI</Box><Box component="span" sx={{ display: 'block', color: 'secondary.dark', fontSize: '.46em', letterSpacing: '-.025em', mt: 2 }}>Learn AI. Create with AI. Build the future.</Box></Typography>
             <Typography sx={{ color: 'text.secondary', fontSize: { xs: 17, md: 19 }, maxWidth: 560, lineHeight: 1.8 }}>Hands On AI is a Nepal-based AI learning initiative designed for students in Grades 6–9. We help young learners explore artificial intelligence through creative experiments, teamwork, and practical projects.</Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 4 }}>
               <Button href="/join" variant="contained" size="large" endIcon={<ArrowForwardRounded />}>Join Us</Button>
@@ -103,23 +131,14 @@ const Home: NextPageWithLayout = () => {
             </Stack>
             <Box sx={{ mt: 3, p: 2, borderRadius: 3, bgcolor: 'rgba(255,255,255,.68)', border: '1px solid rgba(23,40,64,.08)' }}>
               <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 600, mb: 1.5 }}>We teach AI with inspiration from</Typography>
-              <Box
-                ref={partnerTrack}
-                role="region"
-                aria-label="Companies that inspire our AI learning"
-                onMouseDown={(event: React.MouseEvent<HTMLDivElement>) => {
-                  if (event.button !== 0 || !partnerTrack.current) return
-                  partnerDrag.current = { active: true, startX: event.clientX, scrollLeft: partnerTrack.current.scrollLeft }
-                }}
-                onMouseMove={(event: React.MouseEvent<HTMLDivElement>) => {
-                  if (!partnerDrag.current.active || !partnerTrack.current) return
-                  partnerTrack.current.scrollLeft = partnerDrag.current.scrollLeft - (event.clientX - partnerDrag.current.startX)
-                }}
-                onMouseUp={() => { partnerDrag.current.active = false }}
-                onMouseLeave={() => { partnerDrag.current.active = false }}
-                sx={{ display: 'flex', alignItems: 'center', gap: { xs: 2.5, sm: 3.5 }, overflowX: 'auto', overflowY: 'hidden', py: 1, px: 0.5, mx: -0.5, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, cursor: 'grab', userSelect: 'none', touchAction: 'pan-x', scrollBehavior: 'smooth', scrollSnapType: 'x proximity', '&:active': { cursor: 'grabbing' } }}
-              >
-                {learningPartners.map((partner) => <Box key={partner.name} component="img" draggable={false} src={partner.src} alt={partner.name} sx={{ flex: '0 0 auto', width: partner.width, height: 36, objectFit: 'contain', scrollSnapAlign: 'start', pointerEvents: 'none' }} />)}
+              <Box role="region" aria-label="Companies that inspire our AI learning" sx={{ overflow: 'hidden', py: 1, mx: -0.5, maskImage: 'linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent)' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', columnGap: { xs: 2, sm: 3 }, width: 'max-content', animation: 'inspiration-wheel 28s linear infinite', '&:hover, &:focus-within': { animationPlayState: 'paused' }, '@media (prefers-reduced-motion: reduce)': { animation: 'none', width: '100%', flexWrap: 'wrap', justifyContent: 'center' }, '@keyframes inspiration-wheel': { from: { transform: 'translateX(-50%)' }, to: { transform: 'translateX(0)' } } }}>
+                  {[...learningPartners, ...learningPartners].map((partner, index) => partner.name === 'Claude' ? (
+                    <Typography key={`${partner.name}-${index}`} aria-label={index < learningPartners.length ? 'Claude' : undefined} sx={{ flex: '0 0 auto', width: partner.width, height: 36, display: 'grid', placeItems: 'center', color: '#292521', fontFamily: 'Georgia, serif', fontSize: 25, fontWeight: 600, letterSpacing: '-1.4px' }}>Claude</Typography>
+                  ) : (
+                    <Box key={`${partner.name}-${index}`} component="img" draggable={false} src={partner.src} alt={index < learningPartners.length ? partner.name : ''} aria-hidden={index >= learningPartners.length} sx={{ flex: '0 0 auto', width: partner.width, height: 36, px: { xs: 1.25, sm: 1.75 }, boxSizing: 'content-box', objectFit: 'contain', pointerEvents: 'none' }} />
+                  ))}
+                </Box>
               </Box>
             </Box>
             <Stack direction="row" spacing={2.5} sx={{ mt: 4, flexWrap: 'wrap', rowGap: 1 }}>
@@ -127,14 +146,30 @@ const Home: NextPageWithLayout = () => {
             </Stack>
           </Grid>
           <Grid item xs={12} md={6}>
-            <Box sx={{ position: 'relative', borderRadius: 6, overflow: 'hidden', backgroundColor: '#E8DDCB', boxShadow: '0 28px 70px rgba(23,40,64,.12)', '&:hover img': { transform: 'scale(1.025)' } }}>
+            <Box sx={{ position: 'relative', height: { xs: 320, md: 490 }, border: '1px solid rgba(23,40,64,.14)', borderRadius: 6, overflow: 'hidden', backgroundColor: '#E8DDCB', boxShadow: '0 28px 70px rgba(23,40,64,.12)' }}>
               {/* Replace this editable image with an approved Hands On AI workshop photo when available. */}
-              <Box component="img" src="/images/home-hero.jpg" alt="Students exploring ideas together" sx={{ display: 'block', width: '100%', height: { xs: 320, md: 490 }, objectFit: 'cover', transition: 'transform .6s ease' }} />
+              <Image src="/images/home-hero.jpg" alt="Students exploring ideas together" layout="fill" priority sizes="(max-width: 900px) 100vw, 50vw" quality={75} style={{ objectFit: 'contain' }} />
               <Box sx={{ position: 'absolute', inset: 0, background: 'linear-gradient(0deg, rgba(23,40,64,.54), transparent 55%)' }} />
               <Box sx={{ position: 'absolute', bottom: 24, left: 26, color: 'white' }}><Typography variant="overline" sx={{ letterSpacing: 2 }}>CURIOUS MINDS, PRACTICAL AI</Typography><Typography sx={{ fontSize: 22, fontWeight: 700 }}>A future you can make</Typography></Box>
             </Box>
           </Grid>
         </Grid>
+      </Container>
+    </Box>
+
+    <Box ref={statsRef} aria-label="Hands On AI at a glance" sx={{ py: { xs: 4, md: 5 }, bgcolor: '#172840', color: 'white', overflow: 'hidden' }}>
+      <Container maxWidth="lg">
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: { xs: 1, sm: 0 }, borderRadius: 4, background: 'radial-gradient(circle at 50% 0%, rgba(221,190,144,.16), transparent 60%)' }}>
+          {[
+            { value: `${stats[0]}+`, label: 'years of experience', detail: 'Making AI learning practical' },
+            { value: `${stats[1].toLocaleString()}+`, label: 'website visits', detail: 'Curiosity about AI is growing' },
+            { value: `${stats[2]}`, label: 'practical skill areas', detail: 'Explore, create, and build with AI' },
+          ].map((item, index) => <Box key={item.label} sx={{ textAlign: 'center', px: 2, py: { xs: 2.5, sm: 1.5 }, borderRight: { sm: index < 2 ? '1px solid rgba(255,255,255,.16)' : 0 }, animation: 'stat-arrive 650ms both', animationDelay: `${index * 120}ms`, '@keyframes stat-arrive': { from: { opacity: 0, transform: 'translateY(12px)' }, to: { opacity: 1, transform: 'translateY(0)' } }, '@media (prefers-reduced-motion: reduce)': { animation: 'none' } }}>
+            <Typography sx={{ color: 'secondary.light', fontSize: { xs: 38, md: 48 }, lineHeight: 1.1, fontWeight: 750, letterSpacing: '-.045em', fontVariantNumeric: 'tabular-nums' }}>{item.value}</Typography>
+            <Typography sx={{ mt: .8, fontWeight: 700, fontSize: { xs: 15, md: 17 } }}>{item.label}</Typography>
+            <Typography variant="body2" sx={{ mt: .4, color: 'rgba(255,255,255,.62)' }}>{item.detail}</Typography>
+          </Box>)}
+        </Box>
       </Container>
     </Box>
 
@@ -156,7 +191,7 @@ const Home: NextPageWithLayout = () => {
           aria-roledescription="carousel"
           onMouseEnter={() => setGalleryPaused(true)}
           onMouseLeave={() => setGalleryPaused(false)}
-          sx={{ position: 'relative', width: '100%', maxWidth: 900, height: { xs: 230, md: 360 }, mx: 'auto', borderRadius: 4, overflow: 'hidden', bgcolor: '#F1EADF' }}
+          sx={{ position: 'relative', width: '100%', maxWidth: 900, height: { xs: 230, md: 360 }, mx: 'auto', border: '1px solid rgba(23,40,64,.14)', borderRadius: 4, overflow: 'hidden', bgcolor: '#F8F7F4' }}
         >
           <Box
             onTransitionEnd={(event) => {
@@ -181,7 +216,7 @@ const Home: NextPageWithLayout = () => {
               const imageIndex = (slideNumber - 1 + gallery.length) % gallery.length
               return (
                 <Box key={`${label}-${slideNumber}`} role="group" aria-roledescription="slide" aria-label={`${label}, ${imageIndex + 1} of ${gallery.length}`} aria-hidden={slideNumber !== gallerySlideIndex} sx={{ position: 'relative', display: 'block', flex: '0 0 100%', width: '100%', height: '100%', minWidth: 0, overflow: 'hidden' }}>
-                  <Box component="img" src={src} alt={label} sx={{ position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
+                  <Image src={src} alt={label} layout="fill" sizes="(max-width: 900px) 100vw, 80vw" quality={75} style={{ objectFit: 'contain' }} />
                   <Box sx={{ position: 'absolute', inset: '55% 0 0', background: 'linear-gradient(transparent,rgba(13,25,43,.76))' }} />
                   <Typography sx={{ position: 'absolute', bottom: 22, left: { xs: 20, md: 32 }, color: 'white', fontSize: { xs: 18, md: 22 }, fontWeight: 700 }}>{label}</Typography>
                 </Box>

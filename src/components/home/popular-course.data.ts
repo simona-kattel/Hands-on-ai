@@ -3,7 +3,7 @@ import type { Course } from '@/interfaces/course'
 export const data: Array<Course> = [
   {
     id: 1,
-    cover: '/images/courses/a9e7b27a0c5e986a22416d79e2e9dba9.jpg',
+    cover: '/images/courses/plan.jpg',
     title: 'Android Development from Zeo to Hero',
     rating: 5,
     ratingCount: 8,
@@ -12,7 +12,7 @@ export const data: Array<Course> = [
   },
   {
     id: 2,
-    cover: '/images/courses/alvaro-reyes-qWwpHwip31M-unsplash.jpg',
+    cover: '/images/courses/annie-spratt-QckxruozjRg-unsplash.jpg',
     title: 'UI/UX Complete Guide',
     rating: 5,
     ratingCount: 15,
@@ -39,7 +39,7 @@ export const data: Array<Course> = [
   },
   {
     id: 5,
-    cover: '/images/courses/stillness-inmotion-Jh6aQX-25Uo-unsplash.jpg',
+    cover: '/images/courses/critical-think.jpg',
     title: 'Modern React with MUI & Redux',
     rating: 4,
     ratingCount: 32,
@@ -48,7 +48,7 @@ export const data: Array<Course> = [
   },
   {
     id: 6,
-    cover: '/images/courses/stillness-inmotion-YSCCnRGrD-4-unsplash.jpg',
+    cover: '/images/courses/creativity.jpg',
     title: 'Ethical Hacking Bootcamp Zero to Mastery',
     rating: 5,
     ratingCount: 14,

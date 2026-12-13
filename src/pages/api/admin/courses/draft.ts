@@ -5,8 +5,24 @@ import { jsonError, requireRole } from '@/lib/backend/http'
 
 const draftSchema = z.object({ courseId: z.string().uuid(), content: z.record(z.unknown()) })
 
+async function refreshSlideLinks(content: Record<string, any>): Promise<Record<string, any>> {
+  const db = createAdminSupabaseClient()
+  const modules = await Promise.all((content.modules || []).map(async (module: Record<string, any>) => ({
+    ...module,
+    module_pages: await Promise.all((module.module_pages || []).map(async (page: Record<string, any>) => {
+      const slides = await Promise.all((Array.isArray(page.content?.slides) ? page.content.slides : []).map(async (slide: Record<string, any>) => {
+        if (!slide.path) return slide
+        const { data } = await db.storage.from('course-materials').createSignedUrl(String(slide.path), 60 * 60 * 24 * 30)
+        return data?.signedUrl ? { ...slide, url: data.signedUrl } : slide
+      }))
+      return slides.length ? { ...page, content: { ...page.content, slides } } : page
+    })),
+  })))
+  return { ...content, modules }
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse): Promise<void> {
-  const auth = await requireRole(req, res, ['SUPER_ADMIN'])
+  const auth = await requireRole(req, res, ['ADMIN', 'SUPER_ADMIN'])
   if (!auth) return
   const db = createAdminSupabaseClient()
 
@@ -22,7 +38,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (courseError || moduleError || questionError || draftError) return jsonError(res, 500, 'Course content could not be loaded.')
     if (!course) return jsonError(res, 404, 'Course not found.')
     const published = { course, modules: modules || [], assessment: questions || [] }
-    return res.status(200).json({ content: draft?.content || published, hasDraft: Boolean(draft), updatedAt: draft?.updated_at || null })
+    const content = await refreshSlideLinks((draft?.content || published) as Record<string, any>)
+    return res.status(200).json({ content, hasDraft: Boolean(draft), updatedAt: draft?.updated_at || null })
   }
 
   if (req.method === 'PUT') {

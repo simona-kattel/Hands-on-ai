@@ -23,6 +23,8 @@ export async function validateCompletedModules(
       if (page.page_type === 'MCQ' || page.page_type === 'IMAGE_SELECTION') {
         const selected = Number(state[`${key}:selection`])
         if (selected !== Number(page.content?.correctAnswer) || state[`${key}:answered`] !== true) return false
+      } else if (page.page_type === 'FILL_BLANKS') {
+        if (state[`${key}:answered`] !== true || state[`${key}:correct`] !== true) return false
       } else if (page.page_type === 'MATCHING') {
         const pairs = Array.isArray(page.content?.pairs) ? page.content.pairs : []
         const matches = state[`${key}:matches`] || {}

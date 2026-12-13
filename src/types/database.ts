@@ -1,7 +1,7 @@
 export type AppRole = 'STUDENT' | 'ADMIN' | 'SUPER_ADMIN'
 export type CourseDuration = 1 | 3
 export type ContentState = 'DRAFT' | 'PUBLISHED'
-export type PageType = 'INTRODUCTION' | 'EXPLANATION' | 'MCQ' | 'IMAGE_SELECTION' | 'MATCHING' | 'DISCUSSION' | 'PRACTICAL_ACTIVITY' | 'NOTES' | 'GROUP_PLANNING' | 'GROUP_SUBMISSION'
+export type PageType = 'INTRODUCTION' | 'EXPLANATION' | 'MCQ' | 'IMAGE_SELECTION' | 'FILL_BLANKS' | 'MATCHING' | 'DISCUSSION' | 'PRACTICAL_ACTIVITY' | 'NOTES' | 'GROUP_PLANNING' | 'GROUP_SUBMISSION'
 
 export interface CourseRecord {
   id: string
@@ -11,6 +11,20 @@ export interface CourseRecord {
   duration_days: CourseDuration
   is_active: boolean
   publication_state: ContentState
+  available_online: boolean
+  available_physical: boolean
+  thumbnail_path: string | null
+  category: string
+  level: string
+  target_audience: string
+  price_npr: number | null
+  compare_at_price_npr: number | null
+  learning_outcomes: string[]
+  includes: string[]
+  prerequisites: string
+  online_class_url: string | null
+  payment_qr_path: string | null
+  online_terms: string
   created_at: string
   updated_at: string
 }

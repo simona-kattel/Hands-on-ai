@@ -17,29 +17,64 @@ import {
   MenuItem,
   Stack,
   TextField,
+  Tabs,
+  Tab,
   Typography,
 } from '@mui/material'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import CourseMarketplaceAdmin from '@/components/admin/course-marketplace'
 
 type Row = Record<string, any>
 type ApiResult = Record<string, any>
 type Session = { user: { id: string; email?: string }; profile?: { full_name?: string }; roles: string[] }
 type CourseContent = { course: Row; modules: Row[]; assessment: Row[] }
-const allSections = [
-  'Overview',
-  'Students',
-  'Schools',
-  'Workshops',
-  'Courses',
-  'Course Codes',
-  'Bookings',
-  'Questions',
-  'Feedback',
-  'Finance',
-  'Group Projects',
-  'Certificates',
-  'Notifications',
-  'Admin Management',
+const parseCsvRows = (source: string): string[][] => {
+  const rows: string[][] = []
+  let row: string[] = [], cell = '', quoted = false
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i]
+    if (char === '"' && quoted && source[i + 1] === '"') { cell += '"'; i++ }
+    else if (char === '"') quoted = !quoted
+    else if (char === ',' && !quoted) { row.push(cell.trim()); cell = '' }
+    else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && source[i + 1] === '\n') i++
+      row.push(cell.trim()); if (row.some(value => value)) rows.push(row); row = []; cell = ''
+    } else cell += char
+  }
+  row.push(cell.trim()); if (row.some(value => value)) rows.push(row)
+  return rows
+}
+const parseAssessmentImport = (source: string): Row[] => {
+  const trimmed = source.trim()
+  if (!trimmed) throw new Error('Paste CSV or JSON questions first.')
+  let input: any[]
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    const parsed = JSON.parse(trimmed)
+    input = Array.isArray(parsed) ? parsed : parsed.questions
+    if (!Array.isArray(input)) throw new Error('JSON must be an array of questions or an object with a questions array.')
+  } else {
+    const rows = parseCsvRows(trimmed)
+    if (rows.length < 2) throw new Error('CSV needs a header row and at least one question.')
+    const headers = rows[0].map(header => header.toLowerCase().replace(/[\s-]+/g, '_'))
+    input = rows.slice(1).map(row => Object.fromEntries(headers.map((header, index) => [header, row[index] || ''])))
+  }
+  const questions = input.map((item, index) => {
+    const options = Array.isArray(item.options) ? item.options : item.options ? JSON.parse(String(item.options)) : ['a', 'b', 'c', 'd'].map((letter, i) => item[`option_${letter}`] ?? item[`option${i + 1}`])
+    const rawAnswer = item.correct_answer ?? item.correctAnswer ?? item.answer
+    const answer = typeof rawAnswer === 'string' && /^[A-D]$/i.test(rawAnswer.trim()) ? rawAnswer.trim().toUpperCase().charCodeAt(0) - 65 : Number(rawAnswer)
+    const question = String(item.question_text ?? item.question ?? '').trim()
+    if (!question || !Array.isArray(options) || options.length !== 4 || options.some(option => !String(option || '').trim()) || !Number.isInteger(answer) || answer < 0 || answer > 3) throw new Error(`Question ${index + 1} needs text, four options, and a correct answer (0–3 or A–D).`)
+    return { question_text: question, options: options.map((option: unknown) => String(option).trim()), correct_answer: answer, explanation: String(item.explanation || ''), question_order: index, is_active: true }
+  })
+  return questions
+}
+const sectionGroups = [
+  { title: 'DASHBOARD', items: ['Overview'] },
+  { title: 'ONLINE COURSES', items: ['Online Courses', 'Online Enrollments', 'Certificates', 'Group Projects'] },
+  { title: 'PHYSICAL COURSES', items: ['Physical Courses', 'Course Codes', 'Students'] },
+  { title: 'OPERATIONS', items: ['Schools', 'Workshops', 'Bookings', 'Finance'] },
+  { title: 'COMMUNICATION', items: ['Questions', 'Feedback', 'Notifications'] },
+  { title: 'SYSTEM', items: ['Admin Management'] },
 ]
 
 export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: 'ADMIN' | 'SUPER_ADMIN' }): JSX.Element {
@@ -62,6 +97,11 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
   const [adminInvite, setAdminInvite] = useState({ fullName: '', email: '', password: '' })
   const [editingCourse, setEditingCourse] = useState('')
   const [courseContent, setCourseContent] = useState<CourseContent | null>(null)
+  const [courseEditorTab, setCourseEditorTab] = useState(0)
+  const [materialModuleIndex, setMaterialModuleIndex] = useState(0)
+  const [materialPageIndex, setMaterialPageIndex] = useState(0)
+  const [assessmentImportText, setAssessmentImportText] = useState('')
+  const [assessmentImportError, setAssessmentImportError] = useState('')
   const [courseDraftExists, setCourseDraftExists] = useState(false)
   const [workshop, setWorkshop] = useState({ schoolId: '', courseId: '', scheduledDate: '' })
   const [schoolRecords, setSchoolRecords] = useState<Row[]>([])
@@ -163,9 +203,14 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
         setSchoolRecords(s.records || [])
         return
       }
-      if (section === 'Courses') {
+      if (section === 'Online Courses' || section === 'Physical Courses') {
         const d = await fetch('/api/admin/courses').then((r) => r.json())
         setCourses(d.courses || [])
+        return
+      }
+      if (section === 'Online Enrollments') {
+        const d = await fetch('/api/admin/online-enrollments').then(async r => { const result = await r.json(); if (!r.ok) throw Error(result.error); return result })
+        setRecords(d.requests || [])
         return
       }
       if (section === 'Finance') {
@@ -212,8 +257,25 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
     const data = await response.json()
     if (!response.ok) throw Error(data.error || 'Course could not be loaded.')
     setCourseContent(data.content)
+    setCourseEditorTab(0); setMaterialModuleIndex(0); setMaterialPageIndex(0)
     setCourseDraftExists(data.hasDraft)
     setEditingCourse(id)
+  }
+  const uploadCourseSlide = async (file: File, moduleIndex: number, pageIndex: number): Promise<void> => {
+    const isPptx = file.type === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' || file.name.toLowerCase().endsWith('.pptx')
+    const contentType = isPptx ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : file.type
+    if (!['application/pdf', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'].includes(contentType) || file.size > 25 * 1024 * 1024) throw new Error('Choose a PDF or PPTX slide deck under 25 MB.')
+    const response = await fetch('/api/admin/courses/material-upload', { method: 'POST', headers: { 'Content-Type': contentType }, body: file })
+    const payload = await response.json()
+    if (!response.ok) throw new Error(payload.error || 'Slide upload failed.')
+    if (!courseContent) return
+    const modules = [...courseContent.modules]
+    const pages = [...modules[moduleIndex].module_pages]
+    const page = pages[pageIndex]
+    pages[pageIndex] = { ...page, content: { ...(page.content || {}), slides: [...(page.content?.slides || []), { name: file.name, type: payload.type, path: payload.path, url: payload.url }] } }
+    modules[moduleIndex] = { ...modules[moduleIndex], module_pages: pages }
+    setCourseContent({ ...courseContent, modules })
+    setNotice(`Added ${file.name} to the lesson. Save the draft to keep it.`)
   }
   const saveCourseDraft = async (): Promise<void> => {
     if (!courseContent) return
@@ -340,7 +402,11 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
         <Button onClick={logout}>Sign out</Button>
       </Container>
     )
-  const sections = allSections.filter((item) => (requiredRole === 'SUPER_ADMIN' ? true : !['Overview', 'Finance', 'Admin Management'].includes(item)))
+  const visibleSectionGroups = sectionGroups.map(group => ({
+    ...group,
+    items: group.items.filter(item => (requiredRole === 'SUPER_ADMIN' || !['Overview', 'Finance', 'Admin Management'].includes(item)) && (item !== 'Admin Management' || isSuper)),
+  })).filter(group => group.items.length > 0)
+  const materialTarget = courseContent?.modules?.[materialModuleIndex]?.module_pages?.[materialPageIndex]
   const summary = (key: string): number | string => {
     const v = analytics?.[key]
     return typeof v === 'number' ? v : typeof v === 'string' ? v : '—'
@@ -417,29 +483,27 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
           }}
         >
           <Typography sx={{ fontWeight: 800, fontSize: { xs: 12, md: 18 }, p: 1, mb: 2 }}>{'HANDS ON AI'}</Typography>
-          {sections
-            .filter((s) => s !== 'Admin Management' || isSuper)
-            .map((s) => (
-              <Button
-                key={s}
-                onClick={() => {
-                  setSection(s)
-                  setSearch('')
-                }}
-                sx={{
-                  justifyContent: { xs: 'center', md: 'flex-start' },
-                  color: section === s ? '#14243A' : '#E8E2D6',
-                  bgcolor: section === s ? '#E8D9C2' : 'transparent',
-                  mb: 0.5,
-                  minWidth: 0,
-                  fontSize: { xs: 0, md: 13 },
-                  '&:hover': { bgcolor: section === s ? '#E8D9C2' : 'rgba(255,255,255,.1)' },
-                }}
-              >
-                {s}
-                <Box component="span" sx={{ display: { xs: 'none', md: 'inline' }, ml: 0.5 }} />
-              </Button>
-            ))}
+          {visibleSectionGroups.map(group => <Box key={group.title} sx={{ mb: 1.25 }}>
+            <Typography sx={{ display: { xs: 'none', md: 'block' }, px: 1, pb: .5, color: 'rgba(232,226,214,.55)', fontSize: 10, fontWeight: 800, letterSpacing: 1.2 }}>{group.title}</Typography>
+            {group.items.map(s => <Button
+              key={s}
+              title={s}
+              aria-current={section === s ? 'page' : undefined}
+              onClick={() => { setSection(s); setSearch('') }}
+              sx={{
+                justifyContent: { xs: 'center', md: 'flex-start' },
+                color: section === s ? '#14243A' : '#E8E2D6',
+                bgcolor: section === s ? '#E8D9C2' : 'transparent',
+                mb: 0.5,
+                minWidth: 0,
+                fontSize: { xs: 0, md: 13 },
+                '&:hover': { bgcolor: section === s ? '#E8D9C2' : 'rgba(255,255,255,.1)' },
+              }}
+            >
+              <Box component="span" sx={{ display: { xs: 'inline', md: 'none' }, fontSize: 12, fontWeight: 800 }}>{s.slice(0, 2).toUpperCase()}</Box>
+              <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>{s}</Box>
+            </Button>)}
+          </Box>)}
           <Box sx={{ mt: 'auto' }}>
             <Typography sx={{ display: { xs: 'none', md: 'block' }, fontSize: 12, opacity: 0.7, p: 1 }}>
               {session.profile?.full_name || session.user.email}
@@ -554,6 +618,17 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
               ))}
             </>
           )}
+          {section === 'Online Enrollments' && <Stack spacing={1.5}>
+            <Typography color="text.secondary" sx={{ mb: 1 }}>Review online course access requests, then unlock each learner’s final assessment when ready.</Typography>
+            {records.map((item: Row) => <Card key={item.id} elevation={0} sx={{ border: '1px solid #E7DDCD', borderRadius: 3 }}><CardContent>
+              <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2}>
+                <Box><Typography fontWeight={700}>{item.student?.full_name || 'Student'} · {item.student?.email || 'No email'}</Typography><Typography color="text.secondary">{item.courses?.title || 'Course'} · Requested {item.requested_at ? new Date(item.requested_at).toLocaleDateString() : '—'} · {item.request_status}</Typography>{item.payment_reference && <Typography variant="body2" sx={{ mt: .5 }}>Payment reference: {item.payment_reference} · Terms accepted {item.accepted_terms_at ? new Date(item.accepted_terms_at).toLocaleString() : '—'}</Typography>}</Box>
+                {item.request_status === 'PENDING' && <Stack direction="row" spacing={1}><Button color="error" variant="outlined" onClick={() => run(async () => { const r = await fetch('/api/admin/online-enrollments', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: item.id, decision: 'REJECTED' }) }); const d = await r.json(); if (!r.ok) throw Error(d.error); await loadSection(); setNotice('Enrollment request rejected.') })}>Reject</Button><Button color="success" variant="contained" onClick={() => run(async () => { const r = await fetch('/api/admin/online-enrollments', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: item.id, decision: 'APPROVED' }) }); const d = await r.json(); if (!r.ok) throw Error(d.error); await loadSection(); setNotice('Online course access approved.') })}>Approve access</Button></Stack>}
+                {item.request_status === 'APPROVED' && item.enrollment && <Button variant={item.enrollment.assessment_unlocked ? 'outlined' : 'contained'} color={item.enrollment.assessment_unlocked ? 'warning' : 'success'} onClick={() => run(async () => { const r = await fetch('/api/admin/online-enrollments', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enrollmentId: item.enrollment_id, courseId: item.course_id, assessmentUnlocked: !item.enrollment.assessment_unlocked }) }); const d = await r.json(); if (!r.ok) throw Error(d.error); await loadSection(); setNotice(d.enrollment.assessment_unlocked ? 'Final assessment unlocked.' : 'Final assessment locked.') })}>{item.enrollment.assessment_unlocked ? 'Lock assessment' : 'Unlock assessment'}</Button>}
+              </Stack>
+            </CardContent></Card>)}
+            {!records.length && <Card elevation={0} sx={{ p: 3, border: '1px solid #E7DDCD', borderRadius: 3 }}><Typography color="text.secondary">There are no online course requests yet.</Typography></Card>}
+          </Stack>}
           {section === 'Schools' && (
             <>
               <Card sx={{ mb: 2 }}>
@@ -706,7 +781,7 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
         <>
           <Card sx={{mb:2}}><CardContent><Typography fontWeight={700} mb={1}>Create school workshop</Typography><Stack direction={{xs:'column',sm:'row'}} spacing={1}>
             <TextField select label="School" value={workshop.schoolId} onChange={e=>setWorkshop({...workshop,schoolId:e.target.value})}>{schoolRecords.map(x=><MenuItem key={x.id} value={x.id}>{x.name}</MenuItem>)}</TextField>
-            <TextField select label="Course" value={workshop.courseId} onChange={e=>setWorkshop({...workshop,courseId:e.target.value})}>{courses.map(x=><MenuItem key={x.id} value={x.id}>{x.title}</MenuItem>)}</TextField>
+            <TextField select label="Course" value={workshop.courseId} onChange={e=>setWorkshop({...workshop,courseId:e.target.value})}>{courses.filter(x=>x.available_physical!==false).map(x=><MenuItem key={x.id} value={x.id}>{x.title}</MenuItem>)}</TextField>
             <TextField label="Date" type="date" InputLabelProps={{shrink:true}} value={workshop.scheduledDate} onChange={e=>setWorkshop({...workshop,scheduledDate:e.target.value})}/>
             <Button variant="contained" onClick={()=>run(async()=>{const d=await post('/api/admin/operations?resource=workshops',{schoolId:workshop.schoolId,courseId:workshop.courseId,workshopType:courses.find(x=>x.id===workshop.courseId)?.duration_days===1?'1-Day':'3-Day',scheduledDate:workshop.scheduledDate||null,status:'SCHEDULED',studentCount:0});setNotice(`Workshop created · Cohort ${d.cohort?.cohort_code||''}`)})}>Create workshop and cohort</Button>
           </Stack></CardContent></Card>
@@ -733,7 +808,7 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
                   onChange={(e) => setCourseId(e.target.value)}
                   sx={{ minWidth: 240 }}
                 >
-                  {courses.map((c) => (
+                  {courses.filter((c) => c.available_physical !== false).map((c) => (
                     <MenuItem key={c.id} value={c.id}>
                       {c.title}
                     </MenuItem>
@@ -803,25 +878,33 @@ export default function AdminPage({ requiredRole = 'ADMIN' }: { requiredRole?: '
               ))}
             </>
           )}
-          {section === 'Courses' && !editingCourse && courses.map((c) => (
-            <Card key={c.id} sx={{ mb: 1 }}><CardContent><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography fontWeight={700}>{c.title}</Typography><Typography color="text.secondary">{c.duration_days}-Day · {c.publication_state} · {c.description}</Typography></Box><Button variant="contained" onClick={() => run(() => loadCourseDraft(c.id))}>Manage course</Button></Stack></CardContent></Card>
-          ))}
-          {section === 'Courses' && editingCourse && courseContent && <>
+          {(section === 'Online Courses' || section === 'Physical Courses') && !editingCourse && <CourseMarketplaceAdmin deliveryMode={section === 'Physical Courses' ? 'PHYSICAL' : 'ONLINE'} onManageCourse={(id) => run(() => loadCourseDraft(id))} />}
+          {(section === 'Online Courses' || section === 'Physical Courses') && editingCourse && courseContent && <>
             <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
-              <Button onClick={() => { setEditingCourse(''); setCourseContent(null) }}>← Courses</Button>
+              <Button onClick={() => { setEditingCourse(''); setCourseContent(null) }}>← {section}</Button>
               <Button variant="outlined" onClick={() => { const tab=window.open('about:blank','_blank'); void run(async()=>{await saveCourseDraft(); if(tab)tab.location.href=`/course?preview=1&courseId=${encodeURIComponent(editingCourse)}`}) }}>Preview as Student</Button>
               {courseContent.course.duration_days === 1 && <Button color="warning" onClick={() => { if (!window.confirm('Replace the 1-Day editor draft with the current published reference course? Student records and published content will not change.')) return; void run(async () => { await post('/api/admin/courses/draft', { courseId: editingCourse, action: 'restore-published' }); await loadCourseDraft(editingCourse); setNotice('The 1-Day draft now matches its published reference. Student data was not changed.') }) }}>Restore published reference</Button>}
               <Button onClick={() => run(saveCourseDraft)}>Save Draft</Button><Button variant="contained" color="success" onClick={() => run(publishCourseDraft)}>Publish Changes</Button>
               <Chip color={courseDraftExists ? 'warning' : 'success'} label={courseDraftExists ? 'Unpublished changes' : 'Published'} />
             </Stack>
             {<>
-              <Card sx={{ mb: 2 }}><CardContent><Typography variant="h6">Course details</Typography><TextField fullWidth label="Course name" value={courseContent.course.title} onChange={e => setCourseContent({ ...courseContent, course: { ...courseContent.course, title: e.target.value } })} sx={{ my: 1 }} /><TextField fullWidth multiline label="Description" value={courseContent.course.description} onChange={e => setCourseContent({ ...courseContent, course: { ...courseContent.course, description: e.target.value } })} sx={{ my: 1 }} /><TextField select label="Duration" value={courseContent.course.duration_days} disabled><MenuItem value={1}>1 day</MenuItem><MenuItem value={3}>3 days</MenuItem></TextField><TextField type="number" label="Assessment passing percentage" value={courseContent.course.assessment_config?.passingPercentage ?? 60} onChange={e => setCourseContent({ ...courseContent, course: { ...courseContent.course, assessment_config: { ...(courseContent.course.assessment_config || {}), passingPercentage: Number(e.target.value) } } })} sx={{ ml: 1, width: 220 }} /><TextField fullWidth multiline label="Assessment instructions" value={courseContent.course.assessment_config?.instructions || ''} onChange={e => setCourseContent({ ...courseContent, course: { ...courseContent.course, assessment_config: { ...(courseContent.course.assessment_config || {}), instructions: e.target.value } } })} sx={{ mt: 1 }} /></CardContent></Card>
-              <Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography variant="h5">Learning path</Typography><Typography variant="body2" color="text.secondary">Organized by day. Expand a module to edit its pages and activities.</Typography></Box><Button onClick={() => setCourseContent({ ...courseContent, modules: [...courseContent.modules, { title: 'New module', description: '', module_order: courseContent.modules.length, day_number: 1, module_pages: [] }] })}>Add module</Button></Stack>
+              <Tabs value={courseEditorTab} onChange={(_, value) => setCourseEditorTab(value)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: '1px solid #E8DDCB' }}><Tab label="Course details" /><Tab label="Learning path" /><Tab label="Class material" /><Tab label="Assessment" /></Tabs>
+              {courseEditorTab === 0 && <Alert severity="info" sx={{ mb: 1.5 }}>Pricing, thumbnail, format availability, and payment setup are on “Course details & thumbnail” in the course list.</Alert>}
+              {courseEditorTab === 0 && <Card sx={{ mb: 2 }}><CardContent><Typography variant="h6">Course details</Typography><TextField fullWidth label="Course name" value={courseContent.course.title} onChange={e => setCourseContent({ ...courseContent, course: { ...courseContent.course, title: e.target.value } })} sx={{ my: 1 }} /><TextField fullWidth multiline label="Description" value={courseContent.course.description} onChange={e => setCourseContent({ ...courseContent, course: { ...courseContent.course, description: e.target.value } })} sx={{ my: 1 }} /><TextField select label="Duration" value={courseContent.course.duration_days} disabled><MenuItem value={1}>1 day</MenuItem><MenuItem value={3}>3 days</MenuItem></TextField><TextField type="number" label="Assessment passing percentage" value={courseContent.course.assessment_config?.passingPercentage ?? 60} onChange={e => setCourseContent({ ...courseContent, course: { ...courseContent.course, assessment_config: { ...(courseContent.course.assessment_config || {}), passingPercentage: Number(e.target.value) } } })} sx={{ ml: 1, width: 220 }} /><TextField fullWidth multiline label="Assessment instructions" value={courseContent.course.assessment_config?.instructions || ''} onChange={e => setCourseContent({ ...courseContent, course: { ...courseContent.course, assessment_config: { ...(courseContent.course.assessment_config || {}), instructions: e.target.value } } })} sx={{ mt: 1 }} /></CardContent></Card>}
+              {courseEditorTab === 1 && <>
+              <Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography variant="h5">Learning path</Typography><Typography variant="body2" color="text.secondary">Paste lesson text as MDX / Markdown. Add activities as separate pages.</Typography></Box><Button onClick={() => setCourseContent({ ...courseContent, modules: [...courseContent.modules, { title: 'New module', description: '', module_order: courseContent.modules.length, day_number: 1, module_pages: [] }] })}>Add module</Button></Stack>
               {Array.from({ length: courseContent.course.duration_days }, (_, dayIndex) => { const dayNumber = dayIndex + 1; const dayModules = courseContent.modules.map((m, i) => ({ m, i })).filter(({ m, i }) => Number(m.day_number || Math.min(3, Math.max(1, Math.floor(i / 5) + 1))) === dayNumber); return <Accordion key={dayNumber} defaultExpanded={dayNumber === 1} sx={{ my: 1, borderRadius: 2, '&:before': { display: 'none' } }}><AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography fontWeight={700}>Day {dayNumber} · {dayModules.length} modules</Typography></AccordionSummary><AccordionDetails><Stack spacing={1.5}>{dayModules.map(({ m, i }) => <Card key={m.id || i} variant="outlined"><CardContent><Stack direction="row" spacing={1}><TextField fullWidth label={`Module ${i + 1} title`} value={m.title} onChange={e => { const modules = [...courseContent.modules]; modules[i] = { ...m, title: e.target.value }; setCourseContent({ ...courseContent, modules }) }} /><TextField select label="Course day" value={m.day_number || Math.min(3,Math.max(1,Math.floor(i/5)+1))} onChange={e=>{const modules=[...courseContent.modules];modules[i]={...m,day_number:Number(e.target.value)};setCourseContent({...courseContent,modules})}}><MenuItem value={1}>Day 1</MenuItem>{courseContent.course.duration_days===3&&<><MenuItem value={2}>Day 2</MenuItem><MenuItem value={3}>Day 3</MenuItem></>}</TextField><Button disabled={!i} onClick={() => { const modules = [...courseContent.modules]; [modules[i - 1], modules[i]] = [modules[i], modules[i - 1]]; setCourseContent({ ...courseContent, modules }) }}>↑</Button><Button disabled={i === courseContent.modules.length - 1} onClick={() => { const modules = [...courseContent.modules]; [modules[i + 1], modules[i]] = [modules[i], modules[i + 1]]; setCourseContent({ ...courseContent, modules }) }}>↓</Button><Button color="error" onClick={() => setCourseContent({ ...courseContent, modules: courseContent.modules.filter((_, j) => j !== i) })}>Delete</Button></Stack><TextField fullWidth multiline label="Module introduction and learning objectives" value={m.description || ''} onChange={e => { const modules = [...courseContent.modules]; modules[i] = { ...m, description: e.target.value }; setCourseContent({ ...courseContent, modules }) }} sx={{ mt: 1 }} />
                 <Stack direction="row" justifyContent="space-between" sx={{ mt: 2 }}><Typography fontWeight={700}>Pages</Typography><Button size="small" onClick={() => { const modules = [...courseContent.modules]; modules[i] = { ...m, module_pages: [...(m.module_pages || []), { title: 'New page', page_type: 'EXPLANATION', content: { body: '' }, page_order: (m.module_pages || []).length, is_required: true }] }; setCourseContent({ ...courseContent, modules }) }}>Add page</Button></Stack>
-                {(m.module_pages || []).map((p: Row, j: number) => <Accordion key={p.id || j} variant="outlined" sx={{ my: 1, '&:before': { display: 'none' } }}><AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography fontWeight={600}>Page {j + 1}: {p.title} · {p.page_type}</Typography></AccordionSummary><AccordionDetails><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 200px auto auto auto' }, gap: 1, my: 1 }}><TextField label="Page title" value={p.title} onChange={e => { const modules = [...courseContent.modules]; const pages = [...m.module_pages]; pages[j] = { ...p, title: e.target.value }; modules[i] = { ...m, module_pages: pages }; setCourseContent({ ...courseContent, modules }) }} /><TextField select label="Activity type" value={p.page_type} onChange={e => { const modules = [...courseContent.modules]; const pages = [...m.module_pages]; pages[j] = { ...p, page_type: e.target.value }; modules[i] = { ...m, module_pages: pages }; setCourseContent({ ...courseContent, modules }) }}>{['INTRODUCTION','EXPLANATION','MCQ','IMAGE_SELECTION','MATCHING','DISCUSSION','PRACTICAL_ACTIVITY','NOTES','GROUP_PLANNING','GROUP_SUBMISSION'].map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}</TextField><Button disabled={!j} onClick={() => { const modules=[...courseContent.modules]; const pages=[...m.module_pages]; [pages[j-1],pages[j]]=[pages[j],pages[j-1]]; modules[i]={...m,module_pages:pages}; setCourseContent({...courseContent,modules}) }}>↑</Button><Button disabled={j===m.module_pages.length-1} onClick={() => { const modules=[...courseContent.modules]; const pages=[...m.module_pages]; [pages[j+1],pages[j]]=[pages[j],pages[j+1]]; modules[i]={...m,module_pages:pages}; setCourseContent({...courseContent,modules}) }}>↓</Button><Button color="error" onClick={() => { const modules = [...courseContent.modules]; modules[i] = { ...m, module_pages: m.module_pages.filter((_: Row, k: number) => k !== j) }; setCourseContent({ ...courseContent, modules }) }}>Delete page</Button><TextField fullWidth multiline minRows={5} label="Page text, examples, instructions, or activity setup (JSON)" value={JSON.stringify(p.content || {}, null, 2)} onChange={e => { try { const content = JSON.parse(e.target.value); const modules = [...courseContent.modules]; const pages = [...m.module_pages]; pages[j] = { ...p, content }; modules[i] = { ...m, module_pages: pages }; setCourseContent({ ...courseContent, modules }) } catch { /* Keep last valid JSON until the edit is valid. */ } }} sx={{ gridColumn: '1 / -1' }} /></Box></AccordionDetails></Accordion>)}
-              </CardContent></Card>)}</Stack></AccordionDetails></Accordion> })}
-              <Typography variant="h5" sx={{ mt: 3 }}>Final assessment · {courseContent.assessment.length} questions</Typography>{courseContent.assessment.map((q, i) => <Card key={q.id || i} sx={{ my: 1 }}><CardContent><TextField fullWidth label={`Question ${i + 1}`} value={q.question_text} onChange={e => { const assessment = [...courseContent.assessment]; assessment[i] = { ...q, question_text: e.target.value }; setCourseContent({ ...courseContent, assessment }) }} />{(q.options || []).map((o: string, j: number) => <Stack key={j} direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}><TextField fullWidth label={`Option ${j + 1}`} value={o} onChange={e => { const assessment = [...courseContent.assessment]; const options = [...q.options]; options[j] = e.target.value; assessment[i] = { ...q, options }; setCourseContent({ ...courseContent, assessment }) }} /><Button variant={q.correct_answer === j ? 'contained' : 'outlined'} onClick={() => { const assessment = [...courseContent.assessment]; assessment[i] = { ...q, correct_answer: j }; setCourseContent({ ...courseContent, assessment }) }}>Correct</Button></Stack>)}<TextField fullWidth label="Explanation" value={q.explanation || ''} onChange={e => { const assessment = [...courseContent.assessment]; assessment[i] = { ...q, explanation: e.target.value }; setCourseContent({ ...courseContent, assessment }) }} sx={{ mt: 1 }} /><Button color="error" onClick={() => setCourseContent({ ...courseContent, assessment: courseContent.assessment.filter((_, j) => j !== i) })}>Delete question</Button></CardContent></Card>)}<Button sx={{ mt: 1 }} onClick={() => setCourseContent({ ...courseContent, assessment: [...courseContent.assessment, { question_text: '', options: ['', '', '', ''], correct_answer: 0, explanation: '', question_order: courseContent.assessment.length, is_active: true }] })}>Add assessment question</Button>
+                {(m.module_pages || []).map((p: Row, j: number) => <Accordion key={p.id || j} variant="outlined" sx={{ my: 1, '&:before': { display: 'none' } }}><AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography fontWeight={600}>Page {j + 1}: {p.title} · {p.page_type}</Typography></AccordionSummary><AccordionDetails><Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 200px auto auto auto' }, gap: 1, my: 1 }}><TextField label="Page title" value={p.title} onChange={e => { const modules = [...courseContent.modules]; const pages = [...m.module_pages]; pages[j] = { ...p, title: e.target.value }; modules[i] = { ...m, module_pages: pages }; setCourseContent({ ...courseContent, modules }) }} /><TextField select label="Activity type" value={p.page_type} onChange={e => { const modules = [...courseContent.modules]; const pages = [...m.module_pages]; pages[j] = { ...p, page_type: e.target.value }; modules[i] = { ...m, module_pages: pages }; setCourseContent({ ...courseContent, modules }) }}>{['INTRODUCTION','EXPLANATION','MCQ','IMAGE_SELECTION','FILL_BLANKS','MATCHING','DISCUSSION','PRACTICAL_ACTIVITY','NOTES','GROUP_PLANNING','GROUP_SUBMISSION'].map(t => <MenuItem key={t} value={t}>{t}</MenuItem>)}</TextField><Button disabled={!j} onClick={() => { const modules=[...courseContent.modules]; const pages=[...m.module_pages]; [pages[j-1],pages[j]]=[pages[j],pages[j-1]]; modules[i]={...m,module_pages:pages}; setCourseContent({...courseContent,modules}) }}>↑</Button><Button disabled={j===m.module_pages.length-1} onClick={() => { const modules=[...courseContent.modules]; const pages=[...m.module_pages]; [pages[j+1],pages[j]]=[pages[j],pages[j+1]]; modules[i]={...m,module_pages:pages}; setCourseContent({...courseContent,modules}) }}>↓</Button><Button color="error" onClick={() => { const modules = [...courseContent.modules]; modules[i] = { ...m, module_pages: m.module_pages.filter((_: Row, k: number) => k !== j) }; setCourseContent({ ...courseContent, modules }) }}>Delete page</Button>{['INTRODUCTION','EXPLANATION'].includes(p.page_type) ? <TextField fullWidth multiline minRows={8} label="Lesson content (MDX / Markdown)" helperText="Headings, paragraphs, lists, bold, italics, inline code, and links are supported." placeholder={"# Lesson title\n\nPaste lesson content here…"} value={p.content?.mdx ?? p.content?.body ?? ''} onChange={e => { const modules = [...courseContent.modules]; const pages = [...m.module_pages]; pages[j] = { ...p, content: { ...(p.content || {}), mdx: e.target.value } }; modules[i] = { ...m, module_pages: pages }; setCourseContent({ ...courseContent, modules }) }} sx={{ gridColumn: '1 / -1' }} /> : <TextField fullWidth multiline minRows={5} label="Activity content (JSON)" helperText={p.page_type === 'FILL_BLANKS' ? '{ "question": "AI learns from ___", "correctAnswers": ["patterns"], "explanation": "..." }' : undefined} value={JSON.stringify(p.content || {}, null, 2)} onChange={e => { try { const content = JSON.parse(e.target.value); const modules = [...courseContent.modules]; const pages = [...m.module_pages]; pages[j] = { ...p, content }; modules[i] = { ...m, module_pages: pages }; setCourseContent({ ...courseContent, modules }) } catch { /* Keep last valid JSON until the edit is valid. */ } }} sx={{ gridColumn: '1 / -1' }} />}</Box></AccordionDetails></Accordion>)}
+               </CardContent></Card>)}</Stack></AccordionDetails></Accordion> })}
+              </>}
+              {courseEditorTab === 2 && <Card variant="outlined" sx={{ borderRadius: 3 }}><CardContent><Typography variant="h6" fontWeight={700}>Class material</Typography><Typography color="text.secondary" sx={{ mt: .5, mb: 2 }}>Add a PDF or PowerPoint deck to a lesson. Students will see it inside that lesson after they join the class.</Typography><Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}><TextField select fullWidth label="Course day and module" value={materialModuleIndex} onChange={event => { setMaterialModuleIndex(Number(event.target.value)); setMaterialPageIndex(0) }}>{courseContent.modules.map((module, index) => <MenuItem key={module.id || index} value={index}>Day {module.day_number || 1} · {module.title || `Module ${index + 1}`}</MenuItem>)}</TextField><TextField select fullWidth label="Lesson" value={materialPageIndex} onChange={event => setMaterialPageIndex(Number(event.target.value))} disabled={!courseContent.modules[materialModuleIndex]?.module_pages?.length}>{(courseContent.modules[materialModuleIndex]?.module_pages || []).map((page: Row, index: number) => <MenuItem key={page.id || index} value={index}>{page.title || `Lesson ${index + 1}`}</MenuItem>)}</TextField></Stack>{!materialTarget ? <Alert severity="info" sx={{ mt: 2 }}>Add a lesson in Learning path first, then select it here.</Alert> : <><Button component="label" variant="contained" sx={{ mt: 2 }}>Upload slides<input hidden type="file" accept="application/pdf,.pdf,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={event => { const file = event.target.files?.[0]; if (file) void uploadCourseSlide(file, materialModuleIndex, materialPageIndex).catch(error => setError(error instanceof Error ? error.message : 'Slide upload failed.')); event.currentTarget.value = '' }} /></Button><Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>PDF or PPTX · up to 25 MB</Typography><Stack spacing={1} sx={{ mt: 2 }}>{(materialTarget.content?.slides || []).map((slide: Row, index: number) => <Card key={slide.path || index} variant="outlined"><CardContent sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Box sx={{ flex: 1, minWidth: 0 }}><Typography fontWeight={700} noWrap>{slide.name || `Slide deck ${index + 1}`}</Typography><Typography variant="caption" color="text.secondary">{String(slide.type || slide.name?.split('.').pop() || 'pdf').toUpperCase()}</Typography></Box><Button size="small" href={slide.url} target="_blank" rel="noreferrer">Preview</Button><Button size="small" color="error" onClick={() => { const modules = [...courseContent.modules]; const pages = [...modules[materialModuleIndex].module_pages]; pages[materialPageIndex] = { ...materialTarget, content: { ...materialTarget.content, slides: materialTarget.content.slides.filter((_: Row, slideIndex: number) => slideIndex !== index) } }; modules[materialModuleIndex] = { ...modules[materialModuleIndex], module_pages: pages }; setCourseContent({ ...courseContent, modules }) }}>Remove</Button></CardContent></Card>)}{!(materialTarget.content?.slides || []).length && <Typography color="text.secondary" sx={{ py: 2 }}>No slides added to this lesson yet.</Typography>}</Stack></>}</CardContent></Card>}
+              {courseEditorTab === 3 && <>
+              <Typography variant="h5" sx={{ mt: 1 }}>Assessment · {courseContent.assessment.length} questions</Typography>
+              <Alert severity="info" sx={{ my: 1.5 }}>Paste a complete MCQ set as CSV or JSON, then replace or append it. Other activity types (image choice and fill in the blanks) can be added as items in Learning path.</Alert>
+              <Card variant="outlined" sx={{ my: 1 }}><CardContent><Typography fontWeight={700}>Import multiple choice questions</Typography><Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Paste a JSON array or CSV with headers: question, option_a, option_b, option_c, option_d, correct_answer, explanation. Correct answer can be A–D or 0–3.</Typography><TextField fullWidth multiline minRows={5} label="CSV or JSON questions" value={assessmentImportText} onChange={event => { setAssessmentImportText(event.target.value); setAssessmentImportError('') }} placeholder={'question,option_a,option_b,option_c,option_d,correct_answer,explanation\nWhat is AI?,Learns patterns,Is magic,Only robots,Always correct,A,AI learns patterns from examples.'} /><Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1, flexWrap: 'wrap' }}><Button variant="contained" onClick={() => { try { const imported = parseAssessmentImport(assessmentImportText); setCourseContent({ ...courseContent, assessment: imported.map((question, index) => ({ ...question, question_order: index })) }); setAssessmentImportError(''); setAssessmentImportText('') } catch (error) { setAssessmentImportError(error instanceof Error ? error.message : 'Could not parse the question data.') } }}>Replace questions</Button><Button variant="outlined" onClick={() => { try { const imported = parseAssessmentImport(assessmentImportText); setCourseContent({ ...courseContent, assessment: [...courseContent.assessment, ...imported.map((question, index) => ({ ...question, question_order: courseContent.assessment.length + index }))] }); setAssessmentImportError(''); setAssessmentImportText('') } catch (error) { setAssessmentImportError(error instanceof Error ? error.message : 'Could not parse the question data.') } }}>Append questions</Button>{assessmentImportError && <Typography color="error" variant="body2">{assessmentImportError}</Typography>}</Stack></CardContent></Card>
+              {courseContent.assessment.map((q, i) => <Card key={q.id || i} sx={{ my: 1 }}><CardContent><TextField fullWidth label={`Question ${i + 1}`} value={q.question_text} onChange={e => { const assessment = [...courseContent.assessment]; assessment[i] = { ...q, question_text: e.target.value }; setCourseContent({ ...courseContent, assessment }) }} />{(q.options || []).map((o: string, j: number) => <Stack key={j} direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}><TextField fullWidth label={`Option ${j + 1}`} value={o} onChange={e => { const assessment = [...courseContent.assessment]; const options = [...q.options]; options[j] = e.target.value; assessment[i] = { ...q, options }; setCourseContent({ ...courseContent, assessment }) }} /><Button variant={q.correct_answer === j ? 'contained' : 'outlined'} onClick={() => { const assessment = [...courseContent.assessment]; assessment[i] = { ...q, correct_answer: j }; setCourseContent({ ...courseContent, assessment }) }}>Correct</Button></Stack>)}<TextField fullWidth label="Explanation" value={q.explanation || ''} onChange={e => { const assessment = [...courseContent.assessment]; assessment[i] = { ...q, explanation: e.target.value }; setCourseContent({ ...courseContent, assessment }) }} sx={{ mt: 1 }} /><Button color="error" onClick={() => setCourseContent({ ...courseContent, assessment: courseContent.assessment.filter((_, j) => j !== i) })}>Delete question</Button></CardContent></Card>)}<Button sx={{ mt: 1 }} onClick={() => setCourseContent({ ...courseContent, assessment: [...courseContent.assessment, { question_text: '', options: ['', '', '', ''], correct_answer: 0, explanation: '', question_order: courseContent.assessment.length, is_active: true }] })}>Add assessment question</Button>
+              </>}
             </>}
           </>}
           {['Bookings', 'Questions', 'Feedback', 'Notifications', 'Group Projects', 'Certificates'].includes(
